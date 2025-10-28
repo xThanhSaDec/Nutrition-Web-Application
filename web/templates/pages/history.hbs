@@ -1,0 +1,20 @@
+<div class="card">
+  <h2>Lịch sử</h2>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+    <label>Start <input type="date" id="start"></label>
+    <label>End <input type="date" id="end"></label>
+    <label>Sort by
+      <select id="sort">
+        <option value="date_asc">Date ↑</option>
+        <option value="date_desc" selected>Date ↓</option>
+        <option value="cal_desc">Calories ↓</option>
+        <option value="prot_desc">Protein ↓</option>
+      </select>
+    </label>
+    <button class="btn" id="load">Load</button>
+  </div>
+</div>
+
+<div class="card">
+  <canvas id="chart" height="160"></canvas>
+</div>

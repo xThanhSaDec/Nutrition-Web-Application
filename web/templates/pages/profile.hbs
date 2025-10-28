@@ -1,0 +1,22 @@
+<div class="card">
+  <h2>Hồ sơ và mục tiêu</h2>
+  <form id="profile-form">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <label>Age <input type="number" id="age" value="25" min="5" max="100" required/></label>
+      <label>Height (cm) <input type="number" id="height" value="170" required/></label>
+      <label>Weight (kg) <input type="number" id="weight" step="0.1" value="60" required/></label>
+      <label>Gender
+        <select id="gender"><option>male</option><option>female</option></select>
+      </label>
+      <label>Activity
+        <select id="activity"><option>sedentary</option><option>light</option><option selected>moderate</option><option>active</option><option>very_active</option></select>
+      </label>
+    </div>
+    <button class="btn" style="margin-top:12px" type="submit">Lưu</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>Mục tiêu tính toán</h3>
+  <div id="targets"></div>
+</div>

@@ -1,0 +1,18 @@
+<div class="card">
+  <h2>Ghi bữa ăn</h2>
+  <form id="upload-form">
+    <input type="file" id="file" accept="image/*" required/>
+    <select id="meal"><option>breakfast</option><option selected>lunch</option><option>dinner</option><option>snack</option></select>
+    <input type="number" id="servings" min="0.25" step="0.25" value="1" />
+    <button class="btn" type="submit">Nhận diện & Lưu</button>
+  </form>
+  <p id="msg"></p>
+</div>
+
+<div class="card">
+  <h3>Tổng hôm nay</h3>
+  <div id="totals"></div>
+  <div class="progress"><div class="bar" id="bar"></div></div>
+  <canvas id="chart" height="120"></canvas>
+  <div id="status"></div>
+</div>
