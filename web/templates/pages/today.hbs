@@ -111,88 +111,47 @@
       const ctx = document.getElementById('chart');
       const s = data.evaluation || {}; 
       const missing = s.missing || {};
-      const tookVals = [totals.calories, totals.protein, totals.fat, totals.carbs, totals.fiber];
-      const lackVals = [
-        missing.calories || 0,
-        missing.protein || 0,
-        missing.fat || 0,
-        missing.carbs || 0,
-        missing.fiber || 0
-      ];
+
+      // Build datasets per macro so each can bind to its own y-axis
+      const L = ['cal','prot','fat','carb','fiber'];
+      const N = L.length;
+      function arrAt(i, val){ const a = new Array(N).fill(null); a[i] = val; return a; }
+
+      const ds = [];
+      // Calories (index 0)
+      ds.push({ label:'Calories - Took', data: arrAt(0, totals.calories), backgroundColor:'#e67e22', yAxisID:'yCal' });
+      ds.push({ label:'Calories - Lacking', data: arrAt(0, missing.calories||0), backgroundColor:'#f5b041', yAxisID:'yCal' });
+      // Protein (index 1)
+      ds.push({ label:'Protein - Took', data: arrAt(1, totals.protein), backgroundColor:'#16a085', yAxisID:'yProt' });
+      ds.push({ label:'Protein - Lacking', data: arrAt(1, missing.protein||0), backgroundColor:'#48c9b0', yAxisID:'yProt' });
+      // Fat (index 2)
+      ds.push({ label:'Fat - Took', data: arrAt(2, totals.fat), backgroundColor:'#c0392b', yAxisID:'yFat' });
+      ds.push({ label:'Fat - Lacking', data: arrAt(2, missing.fat||0), backgroundColor:'#e74c3c', yAxisID:'yFat' });
+      // Carbs (index 3)
+      ds.push({ label:'Carbs - Took', data: arrAt(3, totals.carbs), backgroundColor:'#2980b9', yAxisID:'yCarb' });
+      ds.push({ label:'Carbs - Lacking', data: arrAt(3, missing.carbs||0), backgroundColor:'#5dade2', yAxisID:'yCarb' });
+      // Fiber (index 4)
+      ds.push({ label:'Fiber - Took', data: arrAt(4, totals.fiber), backgroundColor:'#27ae60', yAxisID:'yFiber' });
+      ds.push({ label:'Fiber - Lacking', data: arrAt(4, missing.fiber||0), backgroundColor:'#58d68d', yAxisID:'yFiber' });
+
       if(chart) chart.destroy();
       if(ctx) chart = new Chart(ctx, { 
         type:'bar', 
-        data:{ 
-          labels:['cal','prot','fat','carb','fiber'], 
-          datasets:[
-          { 
-          label:'Took in', 
-          data: tookVals, 
-          backgroundColor:'#3498db',
-          yAxisID: 'yCal'
-          },
-          { label:'Lacking', 
-          data: lackVals, 
-          backgroundColor:'#e74c3c', 
-          yAxisID: 'yCal' }
-          ] }, 
-      options:{ 
-        responsive:true,
-        plugins:{
-          title:{
-            display:true,
-            text:'Today Nutrition Summary'
+        data:{ labels: L, datasets: ds }, 
+        options:{ 
+          responsive:true,
+          interaction:{ mode:'index', intersect:false },
+          plugins:{ title:{ display:true, text:'Today Nutrition Summary' }, legend:{ position:'bottom' } },
+          scales:{
+            x:{ stacked:false },
+            yCal: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: 'Calories' }, min: 0, max: Math.max((totals.calories||0) + (missing.calories||0), 2500) },
+            yProt:{ type: 'linear', position: 'right', beginAtZero: true, grid:{ drawOnChartArea:false }, title:{ display:true, text:'Protein (g)' }, min:0, max: Math.max((totals.protein||0)+(missing.protein||0),150) },
+            yFat: { type: 'linear', position: 'right', beginAtZero: true, grid:{ drawOnChartArea:false }, title:{ display:true, text:'Fat (g)' }, min:0, max: Math.max((totals.fat||0)+(missing.fat||0),100) },
+            yCarb:{ type: 'linear', position: 'right', beginAtZero: true, grid:{ drawOnChartArea:false }, title:{ display:true, text:'Carbs (g)' }, min:0, max: Math.max((totals.carbs||0)+(missing.carbs||0),300) },
+            yFiber:{ type: 'linear', position: 'right', beginAtZero: true, grid:{ drawOnChartArea:false }, title:{ display:true, text:'Fiber (g)' }, min:0, max: Math.max((totals.fiber||0)+(missing.fiber||0),50) },
           }
-        },
-        scales:{
-          x:{stacked:true},
-          //y:{stacked:true, beginAtZero:true}
-                yCal: { // calories (to lớn)
-                  type: 'linear',
-                  position: 'left',
-                  beginAtZero: true,
-                  title: { display: true, text: 'Calories' },
-                  min: 0,
-                  max: Math.max(totals.calories + (missing.calories || 0), 2500)
-                },
-                yProt: { // protein
-                  type: 'linear',
-                  position: 'right',
-                  beginAtZero: true,
-                  grid: { drawOnChartArea: false },
-                  title: { display: true, text: 'Protein (g)' },
-                  min: 0,
-                  max: Math.max(totals.protein + (missing.protein || 0), 150)
-                },
-                yFat: { // fat
-                  type: 'linear',
-                  position: 'right',
-                  beginAtZero: true,
-                  grid: { drawOnChartArea: false },
-                  title: { display: true, text: 'Fat (g)' },
-                  min: 0,
-                  max: Math.max(totals.fat + (missing.fat || 0), 100)
-                },
-                yCarb: { // carbs
-                  type: 'linear',
-                  position: 'right',
-                  beginAtZero: true,
-                  grid: { drawOnChartArea: false },
-                  title: { display: true, text: 'Carbs (g)' },
-                  min: 0,
-                  max: Math.max(totals.carbs + (missing.carbs || 0), 300)
-                },
-                yFiber: { // fiber
-                  type: 'linear',
-                  position: 'right',
-                  beginAtZero: true,
-                  grid: { drawOnChartArea: false },
-                  title: { display: true, text: 'Fiber (g)' },
-                  min: 0,
-                  max: Math.max(totals.fiber + (missing.fiber || 0), 50)
-                }
-        }
-        } });
+        } 
+      });
       //const vals = [totals.calories, totals.protein, totals.fat, totals.carbs, totals.fiber];
       //if(chart) chart.destroy();
       //if(ctx) chart = new Chart(ctx, { type:'bar', data:{ labels:['cal','prot','fat','carb','fiber'], datasets:[{ label:'Today', data: vals, backgroundColor:'#3498db' }] }, options:{ responsive:true } });
