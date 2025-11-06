@@ -21,7 +21,14 @@ def log_meal_controller(user_id: str, meal_type: str, servings: float, filename:
     nutrition = nres.get("nutrition") if nres.get("success") else {"calories":0,"protein":0,"fat":0,"carbs":0,"fiber":0}
     scaled = {k: float(v) * float(servings) for k, v in nutrition.items()}
 
-    public_url = sb.upload_image(user_id, content, filename)
+    # Try to upload image; on failure, continue without image but include warning
+    public_url = None
+    try:
+        public_url = sb.upload_image(user_id, content, filename)
+    except Exception as e:
+        # Proceed without image URL; caller can still save the meal, but surface reason
+        public_url = None
+        upload_error = str(e)
 
     log = {
         "user_id": user_id,
@@ -33,8 +40,18 @@ def log_meal_controller(user_id: str, meal_type: str, servings: float, filename:
         "servings": servings,
         **scaled,
     }
-    saved = sb.insert_food_log(log)
-    return {"success": True, "log": saved}
+    try:
+        saved = sb.insert_food_log(log)
+        # Ensure at least the keys we attempted to write are returned
+        if not saved:
+            return {"success": False, "error": "Insert failed without details."}
+        resp = {"success": True, "log": saved}
+        if public_url is None:
+            # Include error message if available
+            resp["warning"] = "Image upload failed; saved without image." + (f" Reason: {upload_error}" if 'upload_error' in locals() else "")
+        return resp
+    except Exception as e:
+        return {"success": False, "error": f"Database insert failed: {str(e)}"}
 
 
 def meals_today_controller(user_id: str) -> Dict[str, Any]:

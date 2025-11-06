@@ -3,11 +3,17 @@ import io
 import json
 import os
 from dataclasses import dataclass
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Callable, Tuple, List
 
 import numpy as np
 from PIL import Image
 import tensorflow as tf
+try:
+    import keras  # Prefer standalone Keras 3 for .keras models
+    _HAS_KERAS = True
+except Exception:
+    keras = None  # type: ignore
+    _HAS_KERAS = False
 
 # Default locations for model and mapping
 THIS_DIR = os.path.dirname(__file__)
@@ -33,6 +39,8 @@ class _InferenceState:
     model: Optional[tf.keras.Model] = None
     class_map: Optional[Dict[int, str]] = None
     input_size: int = 224
+    model_path: Optional[str] = None
+    preprocess_source: Optional[str] = None
 
 _state = _InferenceState()
 
@@ -59,13 +67,90 @@ def _ensure_loaded() -> None:
         raise FileNotFoundError("Class mapping not found: final_class_mapping.json in ml_models")
 
     # Lazy-load model and mapping
-    _state.model = tf.keras.models.load_model(model_path)
+    # Prefer Keras 3 loader for native .keras format if available
+    last_err: Optional[Exception] = None
+
+    # Build custom_objects to satisfy Lambda('preprocess_input') deserialization
+    def _identity(x):
+        return x
+    def _get_preprocess_func() -> Callable:
+        # Try common preprocess_input locations; fall back to identity
+        mods = [
+            "keras.applications.efficientnet_v2",
+            "keras.applications.efficientnet",
+            "keras.applications.mobilenet_v2",
+            "keras.applications.resnet",
+            "keras.applications.resnet50",
+            "keras.applications.inception_v3",
+            "keras.applications.xception",
+            "keras.applications.densenet",
+            "keras.applications.nasnet",
+            "keras.applications.vgg16",
+            "keras.applications.vgg19",
+            # tf.keras fallbacks
+            "tensorflow.keras.applications.efficientnet_v2",
+            "tensorflow.keras.applications.efficientnet",
+            "tensorflow.keras.applications.mobilenet_v2",
+            "tensorflow.keras.applications.resnet",
+            "tensorflow.keras.applications.resnet50",
+            "tensorflow.keras.applications.inception_v3",
+            "tensorflow.keras.applications.xception",
+            "tensorflow.keras.applications.densenet",
+            "tensorflow.keras.applications.nasnet",
+            "tensorflow.keras.applications.vgg16",
+            "tensorflow.keras.applications.vgg19",
+        ]
+        for m in mods:
+            try:
+                mod = __import__(m, fromlist=["preprocess_input"])  # type: ignore
+                fn = getattr(mod, "preprocess_input", None)
+                if callable(fn):
+                    _state.preprocess_source = m
+                    return fn  # type: ignore[return-value]
+            except Exception:
+                continue
+        return _identity  # type: ignore[return-value]
+
+    custom_objects = {"preprocess_input": _get_preprocess_func()}
+    if _HAS_KERAS:
+        # Try safest: do not compile; allow deserialization of built-ins
+        for kwargs in (
+            {"compile": False, "safe_mode": False, "custom_objects": custom_objects},
+            {"compile": False, "custom_objects": custom_objects},
+            {"custom_objects": custom_objects},
+        ):
+            try:
+                _state.model = keras.saving.load_model(model_path, **kwargs)  # type: ignore[attr-defined]
+                last_err = None
+                break
+            except Exception as e:
+                last_err = e
+        if _state.model is None:
+            # Fallback legacy API
+            try:
+                _state.model = keras.models.load_model(model_path, compile=False, custom_objects=custom_objects)  # type: ignore
+                last_err = None
+            except Exception as e:
+                last_err = e
+    if _state.model is None:
+        # Fallback to tf.keras if standalone Keras isn't installed or failed
+        try:
+            _state.model = tf.keras.models.load_model(model_path, compile=False, custom_objects=custom_objects)
+            last_err = None
+        except Exception as e:
+            last_err = e
+    if _state.model is None and last_err is not None:
+        # Surface a clear error up the stack
+        raise last_err
+    _state.model_path = model_path
     _state.class_map = _load_class_map(class_map_path)
 
 
-def _preprocess(img_bytes: bytes, size: int) -> np.ndarray:
+def _preprocess(img_bytes: bytes, size: int, normalize01: bool = False) -> np.ndarray:
     img = Image.open(io.BytesIO(img_bytes)).convert("RGB").resize((size, size))
-    arr = np.asarray(img, dtype=np.float32) / 255.0
+    arr = np.asarray(img, dtype=np.float32)
+    if normalize01:
+        arr = arr / 255.0
     arr = np.expand_dims(arr, axis=0)
     return arr
 
@@ -76,10 +161,14 @@ class InferenceService:
         self.model = _state.model  # type: ignore
         self.class_map = _state.class_map  # type: ignore
         self.input_size = _state.input_size
+        # If the model graph contains a preprocess_input Lambda, feed raw pixels by default
+        # Allow override via env var INPUT_SCALE_01=true to divide by 255
+        self.scale01 = os.getenv("INPUT_SCALE_01", "false").lower() == "true"
+        self.model_path = _state.model_path
 
     def predict(self, img_bytes: bytes) -> Dict[str, Any]:
         try:
-            x = _preprocess(img_bytes, self.input_size)
+            x = _preprocess(img_bytes, self.input_size, normalize01=self.scale01)
             preds = self.model.predict(x, verbose=0)
             if isinstance(preds, list):
                 preds = preds[0]
@@ -89,7 +178,19 @@ class InferenceService:
             class_name = self.class_map.get(idx, str(idx))
             # Pretty food name
             food_name = class_name.replace("_", " ").title()
-            return {"success": True, "class_name": class_name, "food_name": food_name, "confidence": conf}
+            # Top-5 for debugging
+            top5_idx = np.argsort(preds)[-5:][::-1]
+            top5 = []
+            for i in top5_idx:
+                name = self.class_map.get(int(i), str(int(i)))
+                top5.append({"class_name": name, "confidence": float(preds[int(i)])})
+            return {
+                "success": True,
+                "class_name": class_name,
+                "food_name": food_name,
+                "confidence": conf,
+                "top5": top5,
+            }
         except Exception as e:
             return {"success": False, "error": str(e)}
 

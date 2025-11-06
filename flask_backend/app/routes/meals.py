@@ -15,14 +15,20 @@ bp = Blueprint('meals', __name__, url_prefix='/api')
 @bp.post('/meals/log')
 @require_auth
 def log_meal():
-    if 'file' not in request.files:
-        return jsonify({"success": False, "error": "No file"}), 400
-    servings = float(request.form.get('servings', 1))
-    meal_type = request.form.get('meal_type', 'unspecified')
-    f = request.files['file']
-    res = log_meal_controller(g.user_id, meal_type, servings, f.filename, f.read())
-    status = 200 if res.get('success') else 500
-    return jsonify(res), status
+    try:
+        if 'file' not in request.files:
+            return jsonify({"success": False, "error": "No file"}), 400
+        try:
+            servings = float(request.form.get('servings', 1))
+        except Exception:
+            return jsonify({"success": False, "error": "Invalid servings"}), 400
+        meal_type = request.form.get('meal_type', 'unspecified')
+        f = request.files['file']
+        res = log_meal_controller(g.user_id, meal_type, servings, f.filename, f.read())
+        status = 200 if res.get('success') else 500
+        return jsonify(res), status
+    except Exception as e:
+        return jsonify({"success": False, "error": f"Unexpected server error: {str(e)}"}), 500
 
 
 @bp.get('/meals/today')

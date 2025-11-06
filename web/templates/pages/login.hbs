@@ -3,12 +3,75 @@
   <form id="auth-form">
     <label>Email</label>
     <input id="email" type="email" required />
+    <label>Display name (for new accounts)</label>
+    <input id="display_name" type="text" placeholder="e.g. John" />
     <label>Password</label>
     <input id="password" type="password" required />
     <div style="margin-top:12px">
       <button class="btn" type="submit">Login</button>
       <button class="btn secondary" id="signup" type="button">Sign up</button>
+      <button class="btn outline" id="googleSignIn" type="button">Sign in with Google</button>
     </div>
   </form>
   <p id="message"></p>
+  <p style="margin-top:8px"><a href="#" id="forgotPassword">Forgot password?</a></p>
+  
 </div>
+
+<script>
+  (function(){
+    const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG || {};
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const form = document.getElementById('auth-form');
+    const signup = document.getElementById('signup');
+    const msg = document.getElementById('message');
+    const googleBtn = document.getElementById('googleSignIn');
+    const forgot = document.getElementById('forgotPassword');
+    form?.addEventListener('submit', async (e)=>{
+      e.preventDefault();
+      const emailEl = document.getElementById('email');
+      const passwordEl = document.getElementById('password');
+      const email = emailEl && 'value' in emailEl ? emailEl.value : '';
+      const password = passwordEl && 'value' in passwordEl ? passwordEl.value : '';
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if(msg) msg.textContent = error ? error.message : 'Logged in';
+      if(!error) window.location.href = '/today';
+    });
+    signup?.addEventListener('click', async ()=>{
+      const emailEl = document.getElementById('email');
+      const passwordEl = document.getElementById('password');
+      const displayEl = document.getElementById('display_name');
+      const email = emailEl && 'value' in emailEl ? emailEl.value : '';
+      const password = passwordEl && 'value' in passwordEl ? passwordEl.value : '';
+      const display_name = displayEl && 'value' in displayEl ? displayEl.value : '';
+      // Try to include display_name in user metadata and also upsert into app 'users' table.
+      const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name } } });
+      if(error){ if(msg) msg.textContent = error.message; return; }
+      if(msg) msg.textContent = 'Check your email to confirm.';
+      // If user object returned (immediate sign-up), upsert into app users table for display_name and url_image
+      try{
+        const user = data?.user;
+        if(user && user.id){
+          await supabase.from('users').upsert({ user_id: user.id, email, display_name: display_name || null }, { onConflict: 'user_id' });
+        }
+      }catch(e){ /* non-fatal */ }
+    });
+    // Google OAuth
+    googleBtn?.addEventListener('click', async ()=>{
+      await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/today' } });
+    });
+
+    // Forgot password
+    forgot?.addEventListener('click', async (e)=>{
+      e.preventDefault();
+      const emailEl = document.getElementById('email');
+      const email = emailEl && 'value' in emailEl ? emailEl.value : '';
+      if(!email){ if(msg) msg.textContent = 'Please enter your email address above.'; return; }
+      try{
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/login' });
+        if(error) msg.textContent = error.message; else msg.textContent = 'Password reset email sent. Check your inbox.';
+      }catch(err){ if(msg) msg.textContent = err?.message || String(err); }
+    });
+  })();
+</script>

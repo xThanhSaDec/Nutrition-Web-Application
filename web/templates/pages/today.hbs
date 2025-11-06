@@ -1,18 +1,217 @@
 <div class="card">
-  <h2>Ghi bữa ăn</h2>
+  <h2>Input today dishes</h2>
   <form id="upload-form">
     <input type="file" id="file" accept="image/*" required/>
     <select id="meal"><option>breakfast</option><option selected>lunch</option><option>dinner</option><option>snack</option></select>
     <input type="number" id="servings" min="0.25" step="0.25" value="1" />
-    <button class="btn" type="submit">Nhận diện & Lưu</button>
+    <button class="btn" type="submit">Detect & Save</button>
   </form>
   <p id="msg"></p>
 </div>
 
 <div class="card">
-  <h3>Tổng hôm nay</h3>
-  <div id="totals"></div>
+  {{!-- <h3>Generalize today</h3> --}}
+  <h4><div class="card-title">Generalize Today</div></h4>
+  <div class="row">
+  <div class="col-6 col-6">
+  <label for="totals">Took in</label>
+  <div id="totals">
+    <ul>
+      <li>Calories: <strong id="totCalories">0</strong></li>
+      <li>Protein: <strong id="totProtein">0</strong></li>
+      <li>Fat: <strong id="totFat">0</strong></li>
+      <li>Carbs: <strong id="totCarbs">0</strong></li>
+      <li>Fiber: <strong id="totFiber">0</strong></li>
+    </ul>
+  </div>
+  </div>
+  <div class="col-6 col-6">
+  <labe for="">Lackings</label>
+  <div id="lackings">
+    <ul>
+      <li>Calories: <strong id="lackCalories">-</strong></li>
+      <li>Protein: <strong id="lackProtein">-</strong></li>
+      <li>Fat: <strong id="lackFat">-</strong></li>
+      <li>Carbs: <strong id="lackCarbs">-</strong></li>
+      <li>Fiber: <strong id="lackFiber">-</strong></li>
+    </ul>
+  </div>
+  </div>
   <div class="progress"><div class="bar" id="bar"></div></div>
-  <canvas id="chart" height="120"></canvas>
+  <canvas id="chart" height="auto"></canvas>
   <div id="status"></div>
 </div>
+
+<script>
+  (function(){
+    const { SUPABASE_URL, SUPABASE_ANON_KEY, BACKEND_URL } = window.APP_CONFIG || {};
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let chart;
+
+    async function uid(){ const { data } = await supabase.auth.getUser(); return data?.user?.id; }
+
+    async function ensureProfileOrPrompt(){
+      try{
+        const token = (await supabase.auth.getSession()).data.session?.access_token;
+        const res = await fetch(`${BACKEND_URL}/api/user/profile`, { headers: { 'Authorization': `Bearer ${token}` } });
+        if(res.status === 404){
+            if(window.Swal){
+              const ret = await Swal.fire({ title: 'Missing profile', text:'Please complete your profile before using this page.', icon:'warning', confirmButtonText:'Go to Profile' });
+            if(ret.isConfirmed){ window.location.href = '/profile'; }
+          } else {
+              if(confirm('Please complete your profile. Go to Profile?')) window.location.href = '/profile';
+          }
+          return false;
+        }
+        return true;
+      }catch(e){ return true; }
+    }
+
+    document.getElementById('upload-form')?.addEventListener('submit', async (e)=>{
+      e.preventDefault();
+      const user_id = await uid();
+      if(!user_id){
+        if(window.Swal){ await Swal.fire({ icon:'info', title:'Please sign in', confirmButtonText:'Go to Login' }).then(r=>{ if(r.isConfirmed) window.location.href='/login'; }); }
+        else { alert('Please sign in'); }
+        return;
+      }
+        const ok = await ensureProfileOrPrompt(); if(!ok) return;
+      const fd = new FormData();
+      fd.append('user_id', user_id);
+      const mealEl = document.getElementById('meal');
+      const servingsEl = document.getElementById('servings');
+      const fileEl = document.getElementById('file');
+      const mealVal = mealEl && 'value' in mealEl ? mealEl.value : 'lunch';
+      const servingsVal = servingsEl && 'value' in servingsEl ? servingsEl.value : '1';
+      fd.append('meal_type', mealVal);
+      fd.append('servings', servingsVal);
+      const f = fileEl && 'files' in fileEl ? fileEl.files && fileEl.files[0] : null;
+      if(!f) return; fd.append('file', f);
+      const token = (await supabase.auth.getSession()).data.session?.access_token;
+      const res = await fetch(`${BACKEND_URL}/api/meals/log`, { method:'POST', body: fd, headers: { 'Authorization': `Bearer ${token}` } });
+      const data = await res.json();
+      const msgEl = document.getElementById('msg');
+        if(msgEl) msgEl.textContent = data.success? 'Saved' : (data.error||'Error');
+      loadToday();
+    });
+
+    async function loadToday(){
+      const ok = await ensureProfileOrPrompt(); if(!ok) return;
+      const user_id = await uid(); if(!user_id) return;
+      const token = (await supabase.auth.getSession()).data.session?.access_token;
+      const res = await fetch(`${BACKEND_URL}/api/meals/today`, { headers: { 'Authorization': `Bearer ${token}` } });
+      const data = await res.json();
+      const totals = data.totals || {calories:0,protein:0,fat:0,carbs:0,fiber:0};
+      const setText = (id, val)=>{ const el = document.getElementById(id); if(el) el.textContent = String(val); };
+      setText('totCalories', totals.calories);
+      setText('totProtein', totals.protein);
+      setText('totFat', totals.fat);
+      setText('totCarbs', totals.carbs);
+      setText('totFiber', totals.fiber);
+      const ctx = document.getElementById('chart');
+      const s = data.evaluation || {}; 
+      const missing = s.missing || {};
+      const tookVals = [totals.calories, totals.protein, totals.fat, totals.carbs, totals.fiber];
+      const lackVals = [
+        missing.calories || 0,
+        missing.protein || 0,
+        missing.fat || 0,
+        missing.carbs || 0,
+        missing.fiber || 0
+      ];
+      if(chart) chart.destroy();
+      if(ctx) chart = new Chart(ctx, { 
+        type:'bar', 
+        data:{ 
+          labels:['cal','prot','fat','carb','fiber'], 
+          datasets:[
+          { 
+          label:'Took in', 
+          data: tookVals, 
+          backgroundColor:'#3498db',
+          yAxisID: 'yCal'
+          },
+          { label:'Lacking', 
+          data: lackVals, 
+          backgroundColor:'#e74c3c', 
+          yAxisID: 'yCal' }
+          ] }, 
+      options:{ 
+        responsive:true,
+        plugins:{
+          title:{
+            display:true,
+            text:'Today Nutrition Summary'
+          }
+        },
+        scales:{
+          x:{stacked:true},
+          //y:{stacked:true, beginAtZero:true}
+                yCal: { // calories (to lớn)
+                  type: 'linear',
+                  position: 'left',
+                  beginAtZero: true,
+                  title: { display: true, text: 'Calories' },
+                  min: 0,
+                  max: Math.max(totals.calories + (missing.calories || 0), 2500)
+                },
+                yProt: { // protein
+                  type: 'linear',
+                  position: 'right',
+                  beginAtZero: true,
+                  grid: { drawOnChartArea: false },
+                  title: { display: true, text: 'Protein (g)' },
+                  min: 0,
+                  max: Math.max(totals.protein + (missing.protein || 0), 150)
+                },
+                yFat: { // fat
+                  type: 'linear',
+                  position: 'right',
+                  beginAtZero: true,
+                  grid: { drawOnChartArea: false },
+                  title: { display: true, text: 'Fat (g)' },
+                  min: 0,
+                  max: Math.max(totals.fat + (missing.fat || 0), 100)
+                },
+                yCarb: { // carbs
+                  type: 'linear',
+                  position: 'right',
+                  beginAtZero: true,
+                  grid: { drawOnChartArea: false },
+                  title: { display: true, text: 'Carbs (g)' },
+                  min: 0,
+                  max: Math.max(totals.carbs + (missing.carbs || 0), 300)
+                },
+                yFiber: { // fiber
+                  type: 'linear',
+                  position: 'right',
+                  beginAtZero: true,
+                  grid: { drawOnChartArea: false },
+                  title: { display: true, text: 'Fiber (g)' },
+                  min: 0,
+                  max: Math.max(totals.fiber + (missing.fiber || 0), 50)
+                }
+        }
+        } });
+      //const vals = [totals.calories, totals.protein, totals.fat, totals.carbs, totals.fiber];
+      //if(chart) chart.destroy();
+      //if(ctx) chart = new Chart(ctx, { type:'bar', data:{ labels:['cal','prot','fat','carb','fiber'], datasets:[{ label:'Today', data: vals, backgroundColor:'#3498db' }] }, options:{ responsive:true } });
+      
+
+      const statusEl = document.getElementById('status');
+        if(statusEl) 
+        //statusEl.textContent = s.complete? 'Daily goals met' : ('Missing: ' + Object.entries(s.missing||{}).map(([k,v])=>`${k}:${v}`).join(', '));
+        //statusEl.textContent = s.complete? 'Daily goals met' : ('Missing: ' + Object.entries(s.missing||{}).map(([k,v])=>`${k}:${v}`).join(', '));
+        if (s.complete) {
+          document.querySelector('#lackings').innerHTML = '<p>Daily goals met!</p>';
+        } else {
+          for (const [key, value] of Object.entries(s.missing || {})) {
+            const el = document.getElementById('lack' + key[0].toUpperCase() + key.slice(1));
+            if (el) el.textContent = value;
+          }
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', loadToday);
+  })();
+</script>
